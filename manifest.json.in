@@ -1,0 +1,74 @@
+{
+  "manifest_version": 1,
+  "id": "ddns",
+  "i18n": {
+    "default": {"name": "DDNS", "description": "Keep a public DNS record pointed at this OneKVM using ddns-go."},
+    "zh": {"name": "动态 DNS", "description": "用 ddns-go 把公网域名解析到这台 OneKVM。"},
+    "zh-TW": {"name": "動態 DNS", "description": "用 ddns-go 把公網網域解析到這台 OneKVM。"}
+  },
+  "version": "@VERSION@",
+  "api_version": 2,
+  "architecture": "@ARCH@",
+  "kind": "service",
+  "author": "OneKVM",
+  "homepage": "https://github.com/onekvm/onekvm-extension-ddns",
+  "entrypoint": "bin/onekvm-ddns-controller",
+  "permissions": ["network"],
+  "capabilities": [],
+  "services": [{
+    "id": "ddns_go",
+    "i18n": {
+      "default": {"name": "ddns-go", "description": "Headless dynamic DNS updater."},
+      "zh": {"name": "ddns-go", "description": "无界面动态 DNS 更新器。"},
+      "zh-TW": {"name": "ddns-go", "description": "無介面動態 DNS 更新器。"}
+    }
+  }],
+  "icon": {"source": "lucide", "name": "globe"},
+  "page": {"title": "DDNS", "renderer": "vue", "entrypoint": "web/page.js", "icon": {"source": "lucide", "name": "globe"}},
+  "controller": {"runtime": "executable", "entrypoint": "bin/onekvm-ddns-controller", "arguments": ["--controller"], "timeout_seconds": 5},
+  "methods": {"status": {}},
+  "settings_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["service_enabled", "provider", "dns_id", "dns_secret", "domains", "ipv4_enable", "ipv6_enable", "interval_seconds"],
+    "properties": {
+      "service_enabled": {
+        "type": "boolean", "title": "DDNS updater", "default": true,
+        "i18n": {"default": "DDNS updater", "zh": "动态 DNS 更新", "zh-TW": "動態 DNS 更新"}
+      },
+      "provider": {
+        "type": "string", "title": "DNS provider", "default": "cloudflare",
+        "enum": ["alidns", "dnspod", "tencentcloud", "cloudflare", "huaweicloud", "callback"],
+        "i18n": {"default": "DNS provider", "zh": "DNS 服务商", "zh-TW": "DNS 服務商"}
+      },
+      "dns_id": {
+        "type": "string", "title": "Access ID", "default": "", "maxLength": 4096,
+        "i18n": {"default": "Access ID", "zh": "访问 ID", "zh-TW": "存取 ID"}
+      },
+      "dns_secret": {
+        "type": "string", "format": "password", "title": "Access secret", "default": "", "maxLength": 4096,
+        "i18n": {"default": "Access secret", "zh": "访问密钥", "zh-TW": "存取密鑰"}
+      },
+      "domains": {
+        "type": "string", "title": "Domains", "default": "", "maxLength": 1024,
+        "i18n": {"default": "Domains", "zh": "域名", "zh-TW": "網域"}
+      },
+      "ipv4_enable": {
+        "type": "boolean", "title": "Update IPv4", "default": true,
+        "i18n": {"default": "Update IPv4", "zh": "更新 IPv4", "zh-TW": "更新 IPv4"}
+      },
+      "ipv6_enable": {
+        "type": "boolean", "title": "Update IPv6", "default": false,
+        "i18n": {"default": "Update IPv6", "zh": "更新 IPv6", "zh-TW": "更新 IPv6"}
+      },
+      "interval_seconds": {
+        "type": "integer", "title": "Interval (seconds)", "default": 300, "minimum": 30, "maximum": 86400,
+        "i18n": {"default": "Interval (seconds)", "zh": "间隔（秒）", "zh-TW": "間隔（秒）"}
+      }
+    }
+  },
+  "secret_fields": ["/dns_secret"],
+  "memory_budget": "16M",
+  "resource_limits": {"memory_max": "32M", "cpu_quota": "20%", "tasks_max": 32, "limit_nofile": 256},
+  "healthcheck": {"type": "exec", "command": ["bin/onekvm-ddns-controller", "--health"], "timeout_seconds": 5}
+}
