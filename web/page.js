@@ -107,7 +107,7 @@
             h('label', [h('span', labels.provider), h(NSelect, { value: provider.value, options: providerOptions, disabled: Boolean(busy.value), 'onUpdate:value': (value) => { provider.value = value } })]),
             h('label', [h('span', labels.intervalSeconds), h(NInputNumber, { value: intervalSeconds.value, min: 30, max: 86400, disabled: Boolean(busy.value), 'onUpdate:value': (value) => { intervalSeconds.value = value ?? 300 } })]),
             h('label', { class: 'dd-span' }, [h('span', labels.domains), h(NInput, { value: domains.value, maxlength: 1024, disabled: Boolean(busy.value), 'onUpdate:value': (value) => { domains.value = value } }), h('small', labels.domainsHint)]),
-            h('label', [h('span', labels.dnsId), h(NInput, { value: dnsId.value, maxlength: 4096, disabled: Boolean(busy.value), 'onUpdate:value': (value) => { dnsId.value = value } }), h('small', labels.dnsIdHint)]),
+            h('label', [h('span', labels.dnsId), h(NInput, { value: dnsId.value, placeholder: ' ', maxlength: 4096, disabled: Boolean(busy.value), 'onUpdate:value': (value) => { dnsId.value = value } }), h('small', labels.dnsIdHint)]),
             h('label', [h('span', labels.dnsSecret), h(NInput, { value: dnsSecret.value, type: 'password', showPasswordOn: 'click', maxlength: 4096, disabled: Boolean(busy.value), 'onUpdate:value': (value) => { dnsSecret.value = value } })]),
             h('label', { class: 'dd-switch' }, [h('span', labels.ipv4), h(NSwitch, { value: ipv4Enable.value, disabled: Boolean(busy.value), 'onUpdate:value': (value) => { ipv4Enable.value = value } })]),
             h('label', { class: 'dd-switch' }, [h('span', labels.ipv6), h(NSwitch, { value: ipv6Enable.value, disabled: Boolean(busy.value), 'onUpdate:value': (value) => { ipv6Enable.value = value } })]),
@@ -131,6 +131,7 @@
       .dd-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px 22px; }
       .dd-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
       .dd-value, .dd-settings > label, .dd-grid > label { display: grid; gap: 7px; min-width: 0; }
+      .dd-settings > label.dd-switch, .dd-grid > label.dd-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
       .dd-value code { overflow-wrap: anywhere; color: var(--n-text-color-1, #e5e7eb); font-family: var(--onekvm-font-mono, ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace); font-size: 13px; font-feature-settings: "tnum" 1, "zero" 1; font-variant-numeric: tabular-nums slashed-zero; font-weight: 500; line-height: 1.5; }
       .dd-value small, .dd-settings small, .dd-muted { color: var(--n-text-color-3, #888); }
       .dd-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
