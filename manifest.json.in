@@ -2,9 +2,9 @@
   "manifest_version": 1,
   "id": "ddns",
   "i18n": {
-    "default": {"name": "DDNS", "description": "Keep a public DNS record pointed at this OneKVM using ddns-go."},
-    "zh": {"name": "动态 DNS", "description": "用 ddns-go 把公网域名解析到这台 OneKVM。"},
-    "zh-TW": {"name": "動態 DNS", "description": "用 ddns-go 把公網網域解析到這台 OneKVM。"}
+    "default": {"name": "DDNS", "description": "Point a public domain at this device."},
+    "zh": {"name": "动态 DNS", "description": "把公网域名解析到本机。"},
+    "zh-TW": {"name": "動態 DNS", "description": "把公網網域解析到本機。"}
   },
   "version": "@VERSION@",
   "api_version": 2,
@@ -23,8 +23,8 @@
       "zh-TW": {"name": "ddns-go", "description": "無介面動態 DNS 更新器。"}
     }
   }],
-  "icon": {"source": "lucide", "name": "globe"},
-  "page": {"title": "DDNS", "renderer": "vue", "entrypoint": "web/page.js", "icon": {"source": "lucide", "name": "globe"}},
+  "icon": {"source": "custom", "path": "web/logo.png"},
+  "page": {"title": "DDNS", "renderer": "vue", "entrypoint": "web/page.js", "icon": {"source": "custom", "path": "web/logo.png"}},
   "controller": {"runtime": "executable", "entrypoint": "bin/onekvm-ddns-controller", "arguments": ["--controller"], "timeout_seconds": 5},
   "methods": {"status": {}},
   "settings_schema": {
