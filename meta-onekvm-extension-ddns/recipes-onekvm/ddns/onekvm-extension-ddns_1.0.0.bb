@@ -36,14 +36,16 @@ ONEKVM_EXTENSION_ID = "ddns"
 ONEKVM_EXTENSION_API_VERSION = "2"
 ONEKVM_EXTENSION_MANIFEST_TEMPLATE = "${S}/manifest.json.in"
 
-PACKAGES = "${PN}-dbg ${PN}-runtime ${PN}"
+PACKAGES = "${PN}-dbg ddns-go ${PN}"
 FILES:${PN} = "\
     ${ONEKVM_EXTENSION_ROOT}/bin/onekvm-ddns-controller \
     ${ONEKVM_EXTENSION_ROOT}/manifest.json \
     ${ONEKVM_EXTENSION_ROOT}/web \
 "
-FILES:${PN}-runtime = "${ONEKVM_EXTENSION_ROOT}/bin/ddns-go"
-RDEPENDS:${PN} += "${PN}-runtime (= ${EXTENDPKGV})"
+FILES:ddns-go = "${ONEKVM_EXTENSION_ROOT}/bin/ddns-go"
+RDEPENDS:${PN} += "ddns-go"
+RREPLACES:ddns-go += "${PN}-runtime (<= 1.0.0-r0)"
+RCONFLICTS:ddns-go += "${PN}-runtime (<= 1.0.0-r0)"
 
 do_compile() {
     install -d ${B}/bin
