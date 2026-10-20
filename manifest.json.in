@@ -9,7 +9,7 @@
   "version": "@VERSION@",
   "api_version": 2,
   "architecture": "@ARCH@",
-  "kind": "service",
+  "kind": "network",
   "author": "OneKVM",
   "homepage": "https://github.com/onekvm/onekvm-extension-ddns",
   "entrypoint": "bin/onekvm-ddns-controller",
@@ -18,19 +18,19 @@
   "services": [{
     "id": "ddns_go",
     "i18n": {
-      "default": {"name": "ddns-go", "description": "Headless dynamic DNS updater."},
-      "zh": {"name": "ddns-go", "description": "无界面动态 DNS 更新器。"},
-      "zh-TW": {"name": "ddns-go", "description": "無介面動態 DNS 更新器。"}
+      "default": {"name": "ddns-go", "description": "Dynamic DNS updater with an optional web UI."},
+      "zh": {"name": "ddns-go", "description": "动态 DNS 更新器，可选择打开 Web 界面。"},
+      "zh-TW": {"name": "ddns-go", "description": "動態 DNS 更新器，可選擇打開 Web 介面。"}
     }
   }],
   "icon": {"source": "custom", "path": "web/logo.png"},
   "page": {"title": "DDNS", "renderer": "vue", "entrypoint": "web/page.js", "icon": {"source": "custom", "path": "web/logo.png"}},
   "controller": {"runtime": "executable", "entrypoint": "bin/onekvm-ddns-controller", "arguments": ["--controller"], "timeout_seconds": 5},
-  "methods": {"status": {}},
+  "methods": {"status": {}, "logs": {"available_when_disabled": true}},
   "settings_schema": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["service_enabled", "provider", "dns_id", "dns_secret", "domains", "ipv4_enable", "ipv6_enable", "interval_seconds"],
+    "required": ["service_enabled", "provider", "dns_id", "dns_secret", "domains", "ipv4_enable", "ipv6_enable", "interval_seconds", "web_enable"],
     "properties": {
       "service_enabled": {
         "type": "boolean", "title": "DDNS updater", "default": true,
@@ -64,6 +64,10 @@
       "interval_seconds": {
         "type": "integer", "title": "Interval (seconds)", "default": 300, "minimum": 30, "maximum": 86400,
         "i18n": {"default": "Interval (seconds)", "zh": "间隔（秒）", "zh-TW": "間隔（秒）"}
+      },
+      "web_enable": {
+        "type": "boolean", "title": "ddns-go web UI", "default": false,
+        "i18n": {"default": "ddns-go web UI", "zh": "ddns-go Web 界面", "zh-TW": "ddns-go Web 介面"}
       }
     }
   },

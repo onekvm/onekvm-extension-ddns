@@ -1,6 +1,7 @@
 CONTROLLER_BINARY ?= build/onekvm-ddns-controller
 RUNTIME_BINARY ?= build/ddns-go
 PREFIX ?= /usr/local
+BINDIR ?= $(PREFIX)/bin
 DESTDIR ?=
 VERSION ?= 0.0.0-dev
 ARCH ?= unknown
@@ -11,9 +12,11 @@ all:
 
 install:
 	test -x $(CONTROLLER_BINARY)
-	test -x $(RUNTIME_BINARY)
 	install -Dm0755 $(CONTROLLER_BINARY) $(DESTDIR)$(PREFIX)/bin/onekvm-ddns-controller
-	install -Dm0755 $(RUNTIME_BINARY) $(DESTDIR)$(PREFIX)/bin/ddns-go
+	if [ -n "$(RUNTIME_BINARY)" ]; then \
+		test -x $(RUNTIME_BINARY); \
+		install -Dm0755 $(RUNTIME_BINARY) $(DESTDIR)$(BINDIR)/ddns-go; \
+	fi
 	install -Dm0644 web/page.js $(DESTDIR)$(PREFIX)/web/page.js
 	install -Dm0644 web/logo.png $(DESTDIR)$(PREFIX)/web/logo.png
 	install -d $(DESTDIR)$(PREFIX)

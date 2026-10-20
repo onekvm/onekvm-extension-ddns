@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -22,6 +23,10 @@ namespace {
 constexpr std::string_view kExtensionID = "ddns";
 constexpr std::string_view kController = "onekvm-ddns-controller";
 constexpr std::string_view kServiceName = "ddns_go";
+constexpr int kWebPort = 9876;
+constexpr std::size_t kLogTailBytes = 64 * 1024;
+constexpr std::size_t kLogMaxLines = 200;
+constexpr off_t kLogRotateBytes = 256 * 1024;
 
 std::string EnvironmentPath(const char *name, std::string_view fallback) {
   const char *value = std::getenv(name);
@@ -36,8 +41,10 @@ std::string ConfigPath() {
 
 std::string DataPath() {
   return EnvironmentPath("ONEKVM_EXTENSION_DATA",
-                         "/data/onekvm/extensions/ddns");
+                         "/data/onekvm/app-data/ddns");
 }
+
+std::string LogPath() { return DataPath() + "/ddns-go.log"; }
 
 bool ReadFile(const std::string &path, bool allow_missing, std::string &data,
               std::string &error) {
@@ -141,13 +148,9 @@ bool OptionalInt(json_object *root, const char *name, int &output) {
 }
 
 std::string Executable(std::string_view name) {
-  std::vector<char> buffer(4096);
-  const ssize_t length =
-      readlink("/proc/self/exe", buffer.data(), buffer.size() - 1);
-  if (length <= 0)
-    return "bin/" + std::string(name);
-  buffer[static_cast<std::size_t>(length)] = '\0';
-  return (std::filesystem::path(buffer.data()).parent_path() / name).string();
+  if (name == "ddns-go")
+    return EnvironmentPath("ONEKVM_DDNS_GO", "/usr/bin/ddns-go");
+  return std::string(name);
 }
 
 [[noreturn]] void Exec(std::vector<std::string> arguments) {
@@ -214,6 +217,143 @@ std::string EscapeQuoted(std::string_view input) {
   return output;
 }
 
+std::string YamlTopLevelRest(const std::string &yaml, std::string_view key) {
+  const std::string prefix = std::string(key) + ":";
+  std::size_t index = 0;
+  while (index < yaml.size()) {
+    std::size_t end = yaml.find('\n', index);
+    if (end == std::string::npos)
+      end = yaml.size();
+    std::string_view line(yaml.data() + index, end - index);
+    if (!line.empty() && line.back() == '\r')
+      line.remove_suffix(1);
+    if (line.size() >= prefix.size() &&
+        line.substr(0, prefix.size()) == prefix &&
+        (line.size() == prefix.size() || line[prefix.size()] == ' ' ||
+         line[prefix.size()] == '\t')) {
+      return std::string(line.substr(prefix.size()));
+    }
+    if (end == yaml.size())
+      break;
+    index = end + 1;
+  }
+  return {};
+}
+
+void AppendYamlTopLevel(std::string &yaml, std::string_view key,
+                         const std::string &rest) {
+  if (rest.empty())
+    return;
+  yaml += std::string(key);
+  yaml += ':';
+  yaml += rest;
+  if (rest.back() != '\n')
+    yaml += '\n';
+}
+
+std::string LastLines(std::string_view input, std::size_t limit) {
+  std::vector<std::string_view> lines;
+  std::size_t index = 0;
+  while (index < input.size()) {
+    const std::size_t end = input.find('\n', index);
+    if (end == std::string::npos) {
+      lines.push_back(input.substr(index));
+      break;
+    }
+    std::string_view line = input.substr(index, end - index);
+    if (!line.empty() && line.back() == '\r')
+      line.remove_suffix(1);
+    lines.push_back(line);
+    index = end + 1;
+  }
+  if (lines.size() > limit)
+    lines.erase(lines.begin(), lines.begin() + (lines.size() - limit));
+  std::string output;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    if (i != 0)
+      output += '\n';
+    output.append(lines[i]);
+  }
+  return output;
+}
+
+bool ReadTail(const std::string &path, std::size_t max_bytes, std::string &data,
+              std::string &error) {
+  data.clear();
+  const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) {
+    if (errno == ENOENT)
+      return true;
+    error = "open " + path + ": " + std::strerror(errno);
+    return false;
+  }
+  const off_t size = lseek(fd, 0, SEEK_END);
+  if (size < 0) {
+    error = "seek " + path + ": " + std::strerror(errno);
+    close(fd);
+    return false;
+  }
+  off_t start = 0;
+  if (static_cast<std::size_t>(size) > max_bytes)
+    start = size - static_cast<off_t>(max_bytes);
+  if (lseek(fd, start, SEEK_SET) < 0) {
+    error = "seek " + path + ": " + std::strerror(errno);
+    close(fd);
+    return false;
+  }
+  data.resize(static_cast<std::size_t>(size - start));
+  std::size_t got = 0;
+  while (got < data.size()) {
+    const ssize_t n = read(fd, data.data() + got, data.size() - got);
+    if (n < 0 && errno == EINTR)
+      continue;
+    if (n <= 0)
+      break;
+    got += static_cast<std::size_t>(n);
+  }
+  close(fd);
+  data.resize(got);
+  if (start > 0) {
+    const auto newline = data.find('\n');
+    if (newline != std::string::npos)
+      data.erase(0, newline + 1);
+  }
+  return true;
+}
+
+bool RedirectLogs(const std::string &path, std::string &error) {
+  struct stat status {};
+  if (stat(path.c_str(), &status) == 0 && status.st_size > kLogRotateBytes &&
+      unlink(path.c_str()) != 0 && errno != ENOENT) {
+    error = "trim " + path + ": " + std::strerror(errno);
+    return false;
+  }
+  const int fd =
+      open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+  if (fd < 0) {
+    error = "open " + path + ": " + std::strerror(errno);
+    return false;
+  }
+  if (dup2(fd, STDOUT_FILENO) < 0 || dup2(fd, STDERR_FILENO) < 0) {
+    error = "redirect logs: " + std::string(std::strerror(errno));
+    close(fd);
+    return false;
+  }
+  if (fd != STDOUT_FILENO && fd != STDERR_FILENO)
+    close(fd);
+  return true;
+}
+
+void PrintResponse(json_object *response) {
+  json_object *plan = json_object_new_object();
+  json_object_object_add(plan, "actions", json_object_new_array());
+  json_object_object_add(plan, "response", response);
+  std::cout << json_object_to_json_string_ext(plan, JSON_C_TO_STRING_PLAIN)
+            << '\n'
+            << std::flush;
+  json_object_put(plan);
+}
+
 void PrintStop() {
   json_object *plan = json_object_new_object();
   json_object *actions = json_object_new_array();
@@ -265,6 +405,7 @@ struct Settings {
   bool ipv4_enable = true;
   bool ipv6_enable = false;
   int interval_seconds = 300;
+  bool web_enable = false;
 };
 
 bool ValidProvider(std::string_view value) {
@@ -290,7 +431,8 @@ bool LoadSettings(bool allow_missing, Settings &settings, std::string &error) {
       OptionalString(root, "domains", settings.domains) &&
       OptionalBool(root, "ipv4_enable", settings.ipv4_enable) &&
       OptionalBool(root, "ipv6_enable", settings.ipv6_enable) &&
-      OptionalInt(root, "interval_seconds", settings.interval_seconds);
+      OptionalInt(root, "interval_seconds", settings.interval_seconds) &&
+      OptionalBool(root, "web_enable", settings.web_enable);
   json_object_put(root);
   if (!valid || !ValidProvider(settings.provider) ||
       settings.dns_id.size() > 4096 || settings.dns_secret.size() > 4096 ||
@@ -302,8 +444,16 @@ bool LoadSettings(bool allow_missing, Settings &settings, std::string &error) {
   return true;
 }
 
+bool CredentialsReady(const Settings &settings) {
+  if (settings.provider == "callback")
+    return !settings.dns_id.empty();
+  if (settings.provider == "cloudflare")
+    return !settings.dns_secret.empty();
+  return !settings.dns_id.empty() && !settings.dns_secret.empty();
+}
+
 bool Ready(const Settings &settings) {
-  return settings.service_enabled && !settings.dns_secret.empty() &&
+  return settings.service_enabled && CredentialsReady(settings) &&
          !settings.domains.empty() &&
          (settings.ipv4_enable || settings.ipv6_enable);
 }
@@ -324,13 +474,27 @@ void PrintStatus(const Settings &settings) {
                          json_object_new_boolean(settings.ipv6_enable));
   json_object_object_add(response, "intervalSeconds",
                          json_object_new_int(settings.interval_seconds));
-  json_object *plan = json_object_new_object();
-  json_object_object_add(plan, "actions", json_object_new_array());
-  json_object_object_add(plan, "response", response);
-  std::cout << json_object_to_json_string_ext(plan, JSON_C_TO_STRING_PLAIN)
-            << '\n'
-            << std::flush;
-  json_object_put(plan);
+  json_object_object_add(response, "webEnable",
+                         json_object_new_boolean(settings.web_enable));
+  json_object_object_add(response, "webPort", json_object_new_int(kWebPort));
+  PrintResponse(response);
+}
+
+void PrintLogs() {
+  std::string data;
+  std::string error;
+  json_object *response = json_object_new_object();
+  if (!ReadTail(LogPath(), kLogTailBytes, data, error)) {
+    json_object_object_add(response, "text", json_object_new_string(""));
+    json_object_object_add(response, "error",
+                         json_object_new_string(error.c_str()));
+    PrintResponse(response);
+    return;
+  }
+  const std::string text = LastLines(data, kLogMaxLines);
+  json_object_object_add(response, "text",
+                         json_object_new_string(text.c_str()));
+  PrintResponse(response);
 }
 
 std::vector<std::string> SplitDomains(const std::string &input) {
@@ -352,7 +516,16 @@ std::vector<std::string> SplitDomains(const std::string &input) {
 }
 
 int Start(const Settings &settings, const std::string &data, std::string &error) {
-  std::string yaml = "notallowwanaccess: true\nlang: zh\ndnsconf:\n  - name: onekvm\n";
+  std::string existing;
+  std::string existing_error;
+  if (!ReadFile(data + "/ddns-go.yaml", true, existing, existing_error))
+    existing.clear();
+  const std::string username = YamlTopLevelRest(existing, "username");
+  const std::string password = YamlTopLevelRest(existing, "password");
+  std::string yaml;
+  AppendYamlTopLevel(yaml, "username", username);
+  AppendYamlTopLevel(yaml, "password", password);
+  yaml += "notallowwanaccess: true\nlang: zh\ndnsconf:\n  - name: onekvm\n";
   yaml += "    ipv4:\n      enable: " +
           std::string(settings.ipv4_enable ? "true" : "false") + "\n";
   yaml += "      gettype: url\n";
@@ -379,8 +552,20 @@ int Start(const Settings &settings, const std::string &data, std::string &error)
   const std::string config_path = data + "/ddns-go.yaml";
   if (!WriteSecret(config_path, yaml, error))
     return 1;
-  Exec({Executable("ddns-go"), "-noweb", "-c", config_path, "-f",
-        std::to_string(settings.interval_seconds)});
+  if (!RedirectLogs(LogPath(), error))
+    return 1;
+  std::vector<std::string> arguments = {Executable("ddns-go")};
+  if (settings.web_enable) {
+    arguments.push_back("-l");
+    arguments.push_back(":" + std::to_string(kWebPort));
+  } else {
+    arguments.push_back("-noweb");
+  }
+  arguments.push_back("-c");
+  arguments.push_back(config_path);
+  arguments.push_back("-f");
+  arguments.push_back(std::to_string(settings.interval_seconds));
+  Exec(arguments);
 }
 
 bool Controller(std::string &error) {
@@ -416,15 +601,19 @@ bool Controller(std::string &error) {
     const std::string method =
         method_valid ? json_object_get_string(method_value) : "";
     json_object_put(root);
-    if (method != "status") {
-      error = "unknown public method " + method;
-      return false;
+    if (method == "status") {
+      Settings settings;
+      if (!LoadSettings(true, settings, error))
+        return false;
+      PrintStatus(settings);
+      return true;
     }
-    Settings settings;
-    if (!LoadSettings(true, settings, error))
-      return false;
-    PrintStatus(settings);
-    return true;
+    if (method == "logs") {
+      PrintLogs();
+      return true;
+    }
+    error = "unknown public method " + method;
+    return false;
   }
   json_object_put(root);
   if (event != "enable" && event != "disable" && event != "reconcile" &&
