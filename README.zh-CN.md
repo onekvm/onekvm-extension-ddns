@@ -10,8 +10,8 @@
 ## 安装与启用
 
 ```sh
-onekvm-plugin-manager enable ddns
-onekvm-plugin-manager disable ddns
+onekvm-extension enable ddns
+onekvm-extension disable ddns
 ```
 
 ## 许可证

@@ -10,8 +10,8 @@ Update public DNS with ddns-go in -noweb mode. Supports Cloudflare, Aliyun, DNSP
 ## Install and enable
 
 ```sh
-onekvm-plugin-manager enable ddns
-onekvm-plugin-manager disable ddns
+onekvm-extension enable ddns
+onekvm-extension disable ddns
 ```
 
 ## License
