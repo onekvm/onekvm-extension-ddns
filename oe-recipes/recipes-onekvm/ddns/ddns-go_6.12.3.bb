@@ -1,3 +1,4 @@
+PV = "6.17.7"
 SUMMARY = "Dynamic DNS client"
 DESCRIPTION = "ddns-go automatically updates DNS records for the device's public addresses."
 HOMEPAGE = "https://github.com/jeessy2/ddns-go"
@@ -9,15 +10,16 @@ PR = "r0"
 GO_IMPORT = "github.com/jeessy2/ddns-go/v6"
 GO_INSTALL = "${GO_IMPORT}"
 GO_LINKSHARED = ""
+GO_EXTRA_LDFLAGS += "-X main.version=v6.17.7"
 
 # Kept out of onekvm-extension-ddns so a debug worktree does not delete this fetch.
 SRC_URI = "git://github.com/jeessy2/ddns-go.git;protocol=https;nobranch=1;destsuffix=${GO_SRCURI_DESTSUFFIX}"
-SRCREV = "3a3180b88276523c19789f073056515119c953ad"
+SRCREV = "7aad574de4ba1e4646f07648a38235d34bab6648"
 
-include onekvm-extension-ddns-go-mods.inc
-include onekvm-extension-ddns-licenses.inc
+include ddns-go-go-mods.inc
+include ddns-go-licenses.inc
 
-inherit go-mod go-mod-update-modules
+inherit go-mod go-mod-update-modules onekvm-go-license-review
 
 CGO_ENABLED = "0"
 GOBUILDFLAGS:remove = "-buildmode=pie"
