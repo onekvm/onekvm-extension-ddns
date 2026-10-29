@@ -4,7 +4,7 @@
   const { NAlert, NButton, NForm, NFormItem, NInput, NInputNumber, NSelect, NSwitch, NTag, useMessage } = runtime.naive
   const labels = runtime.i18n.createMessages({
     'zh-TW': {
-      title: '動態 DNS', description: '用 ddns-go 把域名解析到本機。設定都在本頁。', status: '連線狀態',
+      title: '動態 DNS', description: '將域名解析到這台裝置。', status: '連線狀態',
       ready: '已設定，等待更新', missing: '尚未填完服務商憑據或域名', none: '未設定',
       provider: '服務商', domains: '域名', interval: '間隔', ipv4: 'IPv4', ipv6: 'IPv6',
       settings: '更新設定', enabled: '啟用動態 DNS', domainsHint: '多個域名用逗號分隔，例如 kvm.example.com',
@@ -23,7 +23,7 @@
       placeholderCallbackUrl: 'https://example.com/update?ip=#{ip}', placeholderCallbackBody: '可選，留空則發送 GET',
     },
     zh: {
-      title: '动态 DNS', description: '用 ddns-go 把域名解析到本机。设置都在本页。', status: '连接状态',
+      title: '动态 DNS', description: '将域名解析到这台设备。', status: '连接状态',
       ready: '已配置，等待更新', missing: '尚未填完服务商凭据或域名', none: '未设置',
       provider: '服务商', domains: '域名', interval: '间隔', ipv4: 'IPv4', ipv6: 'IPv6',
       settings: '更新设置', enabled: '启用动态 DNS', domainsHint: '多个域名用逗号分隔，例如 kvm.example.com',
@@ -42,7 +42,7 @@
       placeholderCallbackUrl: 'https://example.com/update?ip=#{ip}', placeholderCallbackBody: '可选，留空则发送 GET',
     },
     en: {
-      title: 'Dynamic DNS', description: 'Point a domain at this device with ddns-go. Configure everything here.', status: 'Connection status',
+      title: 'Dynamic DNS', description: 'Point a domain at this device.', status: 'Connection status',
       ready: 'Configured, waiting to update', missing: 'Provider credentials or domain is missing', none: 'Not set',
       provider: 'Provider', domains: 'Domains', interval: 'Interval', ipv4: 'IPv4', ipv6: 'IPv6',
       settings: 'Update settings', enabled: 'Enable dynamic DNS', domainsHint: 'Comma-separated hostnames, for example kvm.example.com',
