@@ -30,7 +30,7 @@
   "settings_schema": {
     "type": "object",
     "additionalProperties": false,
-    "required": ["service_enabled", "provider", "dns_id", "dns_secret", "domains", "ipv4_enable", "ipv6_enable", "interval_seconds", "web_enable"],
+    "required": ["service_enabled", "provider", "ipv4_enable", "ipv6_enable", "interval_seconds", "web_enable"],
     "properties": {
       "service_enabled": {
         "type": "boolean", "title": "DDNS updater", "default": true,
