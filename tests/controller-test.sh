@@ -20,7 +20,11 @@ printf '%s' '{"event":"invoke","extension_id":"ddns","enabled":true,"method":"st
 printf '%s\n' '{"service_enabled":true,"provider":"callback","dns_id":"","dns_secret":"{\"ip\":\"#{ip}\"}","domains":"kvm.example.com","ipv4_enable":true,"ipv6_enable":false,"interval_seconds":300}' >"$test_root/config/config.json"
 printf '%s' '{"event":"enable","extension_id":"ddns","enabled":true}' | run | grep -q '"type":"remove_all"'
 printf '%s\n' '{"service_enabled":true,"provider":"cloudflare","dns_id":"","dns_secret":"cf-token","domains":"kvm.example.com","ipv4_enable":true,"ipv6_enable":false,"interval_seconds":300}' >"$test_root/config/config.json"
-ONEKVM_EXTENSION_CONFIG="$test_root/config" "$binary" --health
+printf '%s' '{"event":"config_changed","extension_id":"ddns","enabled":true}' | run | grep -q '"name":"ddns_go"'
+if ONEKVM_EXTENSION_CONFIG="$test_root/config" "$binary" --health; then
+  echo "configured service reported healthy without a client" >&2
+  exit 1
+fi
 mkdir -p "$test_root/bin"
 cp "$binary" "$test_root/bin/onekvm-ddns-controller"
 cat >"$test_root/bin/ddns-go" <<'EOF'
@@ -35,7 +39,7 @@ grep -q -- "-noweb" "$test_root/data/args"
 grep -q 'name: cloudflare' "$test_root/data/ddns-go.yaml"
 grep -q 'kvm.example.com' "$test_root/data/ddns-go.yaml"
 [ "$(stat -c '%a' "$test_root/data/ddns-go.yaml")" = 600 ]
-printf '%s\n' 'username: lab-admin' 'password: hashed-secret' >"$test_root/data/ddns-go.yaml"
+printf '%s\n' 'username: lab-admin' 'password: hashed-secret' >>"$test_root/data/ddns-go.yaml"
 ONEKVM_EXTENSION_CONFIG="$test_root/config" ONEKVM_EXTENSION_DATA="$test_root/data" \
 ONEKVM_DDNS_GO="$test_root/bin/ddns-go" \
     "$test_root/bin/onekvm-ddns-controller" --run

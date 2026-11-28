@@ -44,7 +44,13 @@ std::string DataPath() {
                          "/data/onekvm/app-data/ddns");
 }
 
-std::string LogPath() { return DataPath() + "/ddns-go.log"; }
+std::string RuntimePath() {
+  const auto config = std::filesystem::path(ConfigPath()).parent_path();
+  return EnvironmentPath("ONEKVM_EXTENSION_SOCKET", (config / "sockets").string()) +
+         "/runtime";
+}
+
+std::string LogPath() { return RuntimePath() + "/ddns-go.log"; }
 
 bool ReadFile(const std::string &path, bool allow_missing, std::string &data,
               std::string &error) {
@@ -165,12 +171,52 @@ std::string Executable(std::string_view name) {
   std::_Exit(127);
 }
 
+bool PrepareDirectory(const std::string &path, mode_t mode, std::string &error) {
+  std::error_code filesystem_error;
+  std::filesystem::create_directories(path, filesystem_error);
+  if (filesystem_error) {
+    error = "create directory " + path + ": " + filesystem_error.message();
+    return false;
+  }
+  const int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) {
+    error = "open directory " + path + ": " + std::strerror(errno);
+    return false;
+  }
+  struct stat status {};
+  const bool ready = fstat(fd, &status) == 0 &&
+                     ((status.st_mode & 07777) == mode || fchmod(fd, mode) == 0);
+  if (!ready)
+    error = "set directory permissions " + path + ": " + std::strerror(errno);
+  close(fd);
+  return ready;
+}
+
 bool WriteSecret(const std::string &path, const std::string &data,
                  std::string &error) {
-  const int fd =
-      open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  struct stat status {};
+  if (lstat(path.c_str(), &status) == 0) {
+    if (!S_ISREG(status.st_mode)) {
+      error = "not a regular file: " + path;
+      return false;
+    }
+    if ((status.st_mode & 07777) == 0600 &&
+        status.st_size == static_cast<off_t>(data.size())) {
+      std::string existing;
+      if (!ReadFile(path, false, existing, error))
+        return false;
+      if (existing == data)
+        return true;
+    }
+  } else if (errno != ENOENT) {
+    error = "inspect " + path + ": " + std::strerror(errno);
+    return false;
+  }
+
+  std::string temporary = path + ".XXXXXX";
+  const int fd = mkostemp(temporary.data(), O_CLOEXEC);
   if (fd < 0) {
-    error = "open " + path + ": " + std::strerror(errno);
+    error = "create temporary file for " + path + ": " + std::strerror(errno);
     return false;
   }
   std::string_view remaining(data);
@@ -180,16 +226,18 @@ bool WriteSecret(const std::string &path, const std::string &data,
       continue;
     if (written <= 0) {
       error = "write " + path + ": " + std::strerror(errno);
-      close(fd);
-      return false;
+      break;
     }
     remaining.remove_prefix(static_cast<std::size_t>(written));
   }
-  if (close(fd) != 0) {
-    error = "close " + path + ": " + std::strerror(errno);
-    return false;
+  const int closed = close(fd);
+  if (remaining.empty()) {
+    if (closed == 0 && rename(temporary.c_str(), path.c_str()) == 0)
+      return true;
+    error = "replace " + path + ": " + std::strerror(errno);
   }
-  return true;
+  unlink(temporary.c_str());
+  return false;
 }
 
 std::string EscapeQuoted(std::string_view input) {
@@ -329,7 +377,7 @@ bool RedirectLogs(const std::string &path, std::string &error) {
     return false;
   }
   const int fd =
-      open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+      open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0600);
   if (fd < 0) {
     error = "open " + path + ": " + std::strerror(errno);
     return false;
@@ -458,10 +506,37 @@ bool Ready(const Settings &settings) {
          (settings.ipv4_enable || settings.ipv6_enable);
 }
 
+bool ServiceRunning() {
+  // The helper puts its command processes and each supervised service in
+  // separate cgroups. Check the executable as well as cgroup membership:
+  // the controller may still be preparing files or about to exit.
+  constexpr auto service = "ddns_go";
+  const auto executable = Executable("ddns-go");
+  std::ifstream groups("/proc/self/cgroup");
+  std::string line;
+  if (!std::getline(groups, line) || line.compare(0, 4, "0::/") != 0)
+    return false;
+  const std::filesystem::path supervisor = line.substr(4);
+  if (supervisor.filename() != "supervisor")
+    return false;
+  const auto group = "/sys/fs/cgroup" / supervisor.parent_path();
+  std::ifstream processes(group / "instances" / service / "cgroup.procs");
+  unsigned pid;
+  while (processes >> pid) {
+    std::error_code error;
+    if (std::filesystem::equivalent("/proc/" + std::to_string(pid) + "/exe",
+                                    executable, error))
+      return true;
+  }
+  return false;
+}
+
 void PrintStatus(const Settings &settings) {
   json_object *response = json_object_new_object();
   json_object_object_add(response, "ready",
                          json_object_new_boolean(Ready(settings)));
+  json_object_object_add(response, "running",
+                         json_object_new_boolean(Ready(settings) && ServiceRunning()));
   json_object_object_add(response, "serviceEnabled",
                          json_object_new_boolean(settings.service_enabled));
   json_object_object_add(response, "provider",
@@ -484,7 +559,9 @@ void PrintLogs() {
   std::string data;
   std::string error;
   json_object *response = json_object_new_object();
-  if (!ReadTail(LogPath(), kLogTailBytes, data, error)) {
+  if (!ReadTail(LogPath(), kLogTailBytes, data, error) ||
+      (data.empty() &&
+       !ReadTail(DataPath() + "/ddns-go.log", kLogTailBytes, data, error))) {
     json_object_object_add(response, "text", json_object_new_string(""));
     json_object_object_add(response, "error",
                          json_object_new_string(error.c_str()));
@@ -515,11 +592,17 @@ std::vector<std::string> SplitDomains(const std::string &input) {
   return domains;
 }
 
-int Start(const Settings &settings, const std::string &data, std::string &error) {
+bool PrepareConfig(const Settings &settings, const std::string &data,
+                   std::string &error) {
   std::string existing;
-  std::string existing_error;
-  if (!ReadFile(data + "/ddns-go.yaml", true, existing, existing_error))
-    existing.clear();
+  const std::string config_path = data + "/ddns-go.yaml";
+  struct stat status {};
+  if (lstat(config_path.c_str(), &status) == 0 && !S_ISREG(status.st_mode)) {
+    error = "not a regular file: " + config_path;
+    return false;
+  }
+  if (!ReadFile(config_path, true, existing, error))
+    return false;
   const std::string username = YamlTopLevelRest(existing, "username");
   const std::string password = YamlTopLevelRest(existing, "password");
   std::string yaml;
@@ -534,7 +617,7 @@ int Start(const Settings &settings, const std::string &data, std::string &error)
   const auto domains = SplitDomains(settings.domains);
   if (domains.empty()) {
     error = "no DDNS domains configured";
-    return 1;
+    return false;
   }
   for (const auto &domain : domains)
     yaml += "        - " + EscapeQuoted(domain) + "\n";
@@ -549,10 +632,25 @@ int Start(const Settings &settings, const std::string &data, std::string &error)
   yaml += "      id: " + EscapeQuoted(settings.dns_id) + "\n";
   yaml += "      secret: " + EscapeQuoted(settings.dns_secret) + "\n";
   yaml += "    ttl: \"600\"\n";
+  return WriteSecret(config_path, yaml, error);
+}
+
+int Start(const Settings &settings, const std::string &data, std::string &error) {
   const std::string config_path = data + "/ddns-go.yaml";
-  if (!WriteSecret(config_path, yaml, error))
+  struct stat status {};
+  if (lstat(config_path.c_str(), &status) != 0) {
+    if (errno != ENOENT) {
+      error = "inspect " + config_path + ": " + std::strerror(errno);
+      return 1;
+    }
+    if (!PrepareConfig(settings, data, error))
+      return 1;
+  } else if (!S_ISREG(status.st_mode) || (status.st_mode & 07777) != 0600) {
+    error = "expected a private configuration file: " + config_path;
     return 1;
-  if (!RedirectLogs(LogPath(), error))
+  }
+  if (!PrepareDirectory(RuntimePath(), 0700, error) ||
+      !RedirectLogs(LogPath(), error))
     return 1;
   std::vector<std::string> arguments = {Executable("ddns-go")};
   if (settings.web_enable) {
@@ -628,6 +726,12 @@ bool Controller(std::string &error) {
     PrintStop();
     return true;
   }
+  if (event == "enable" || event == "config_changed") {
+    const auto data = DataPath();
+    if (!PrepareDirectory(data, 0750, error) ||
+        !PrepareConfig(settings, data, error))
+      return false;
+  }
   PrintStart(event == "config_changed");
   return true;
 }
@@ -641,17 +745,8 @@ int Run(std::string &error) {
     return 1;
   }
   const std::string data = DataPath();
-  std::error_code filesystem_error;
-  std::filesystem::create_directories(data, filesystem_error);
-  if (filesystem_error) {
-    error = "create data directory: " + filesystem_error.message();
+  if (!PrepareDirectory(data, 0750, error))
     return 1;
-  }
-  if (chmod(data.c_str(), 0750) != 0) {
-    error = "set data directory permissions: " +
-            std::string(std::strerror(errno));
-    return 1;
-  }
   return Start(settings, data, error);
 }
 
@@ -664,7 +759,12 @@ int main(int argc, char **argv) {
     result = Controller(error) ? 0 : 1;
   } else if (argc == 2 && std::string_view(argv[1]) == "--health") {
     Settings settings;
-    result = LoadSettings(true, settings, error) ? 0 : 1;
+    if (LoadSettings(true, settings, error)) {
+      if (!Ready(settings) || ServiceRunning())
+        result = 0;
+      else
+        error = "ddns-go is not running";
+    }
   } else if (argc == 2 && std::string_view(argv[1]) == "--run") {
     result = Run(error);
   } else {

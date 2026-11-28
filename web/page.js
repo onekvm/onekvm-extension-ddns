@@ -5,7 +5,7 @@
   const labels = runtime.i18n.createMessages({
     'zh-TW': {
       title: '動態 DNS', description: '將域名解析到這台裝置。', status: '連線狀態',
-      ready: '已設定，等待更新', missing: '尚未填完服務商憑據或域名', none: '未設定',
+      stopped: '服務未執行', ready: '已設定，等待更新', missing: '尚未填完服務商憑據或域名', none: '未設定',
       provider: '服務商', domains: '域名', interval: '間隔', ipv4: 'IPv4', ipv6: 'IPv6',
       settings: '更新設定', enabled: '啟用動態 DNS', domainsHint: '多個域名用逗號分隔，例如 kvm.example.com',
       intervalSeconds: '檢查間隔（秒）', save: '儲存設定', saved: '動態 DNS 設定已儲存。', refresh: '重新整理', on: '開', off: '關',
@@ -24,7 +24,7 @@
     },
     zh: {
       title: '动态 DNS', description: '将域名解析到这台设备。', status: '连接状态',
-      ready: '已配置，等待更新', missing: '尚未填完服务商凭据或域名', none: '未设置',
+      stopped: '服务未运行', ready: '已配置，等待更新', missing: '尚未填完服务商凭据或域名', none: '未设置',
       provider: '服务商', domains: '域名', interval: '间隔', ipv4: 'IPv4', ipv6: 'IPv6',
       settings: '更新设置', enabled: '启用动态 DNS', domainsHint: '多个域名用逗号分隔，例如 kvm.example.com',
       intervalSeconds: '检查间隔（秒）', save: '保存设置', saved: '动态 DNS 设置已保存。', refresh: '刷新', on: '开', off: '关',
@@ -43,7 +43,7 @@
     },
     en: {
       title: 'Dynamic DNS', description: 'Point a domain at this device.', status: 'Connection status',
-      ready: 'Configured, waiting to update', missing: 'Provider credentials or domain is missing', none: 'Not set',
+      stopped: 'Service is stopped', ready: 'Configured, waiting to update', missing: 'Provider credentials or domain is missing', none: 'Not set',
       provider: 'Provider', domains: 'Domains', interval: 'Interval', ipv4: 'IPv4', ipv6: 'IPv6',
       settings: 'Update settings', enabled: 'Enable dynamic DNS', domainsHint: 'Comma-separated hostnames, for example kvm.example.com',
       intervalSeconds: 'Check interval (seconds)', save: 'Save settings', saved: 'Dynamic DNS settings saved.', refresh: 'Refresh', on: 'On', off: 'Off',
@@ -210,7 +210,7 @@
           ]),
           error.value ? h(NAlert, { type: 'error', showIcon: false }, { default: () => error.value }) : null,
           h('article', { class: 'dd-status', 'aria-busy': loading.value ? 'true' : undefined }, [
-            h(NTag, { size: 'small', type: status.value.ready ? 'success' : 'warning', bordered: false }, { default: () => status.value.ready ? labels.ready : labels.missing }),
+            h(NTag, { size: 'small', type: status.value.ready ? (status.value.running === false ? 'error' : 'success') : 'warning', bordered: false }, { default: () => status.value.ready ? (status.value.running === false ? labels.stopped : labels.ready) : labels.missing }),
             h('div', { class: 'dd-values' }, [
               valueRow(labels.provider, status.value.provider),
               valueRow(labels.domains, status.value.domains),
