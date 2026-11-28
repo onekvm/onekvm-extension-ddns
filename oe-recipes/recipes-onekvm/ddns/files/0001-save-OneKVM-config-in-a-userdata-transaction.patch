@@ -1,0 +1,197 @@
+Subject: [PATCH] Save managed OneKVM configuration in a userdata transaction
+
+Keep the standalone ddns-go save path unless the OneKVM controller opts in.
+
+Upstream-Status: Inappropriate [integration with the OneKVM userdata broker]
+
+diff --git a/config/config.go b/config/config.go
+index bf38bd2..db3035b 100755
+--- a/config/config.go
++++ b/config/config.go
+@@ -180,17 +180,29 @@ func (conf *Config) SaveConfig() (err error) {
+ 	}
+ 
+ 	configFilePath := util.GetConfigFilePath()
+-	err = os.WriteFile(configFilePath, byt, 0600)
+-	if err != nil {
+-		log.Println(err)
+-		return
++	if os.Getenv("ONEKVM_DDNS_USERDATA_WRITE") == "1" {
++		lease, err := beginUserdataWrite()
++		if err != nil {
++			return userdataSaveError(err)
++		}
++		defer lease.Close()
++		if err := replaceConfig(configFilePath, byt); err != nil {
++			return userdataSaveError(err)
++		}
++		// A lost completion response must not leave the cache stale after rename.
++		cache.ConfigSingle = nil
++		if err := finishUserdataWrite(lease); err != nil {
++			return userdataSaveError(err)
++		}
++	} else {
++		if err = os.WriteFile(configFilePath, byt, 0600); err != nil {
++			log.Println(err)
++			return err
++		}
++		cache.ConfigSingle = nil
+ 	}
+-
+ 	util.Log("配置文件已保存在: %s", configFilePath)
+ 
+-	// 清空配置缓存
+-	cache.ConfigSingle = nil
+-
+ 	return
+ }
+ 
+@@ -208,7 +220,9 @@ func (conf *Config) ResetPassword(newPassword string) {
+ 
+ 	// 保存配置
+ 	conf.Password = hashedPwd
+-	conf.SaveConfig()
++	if err := conf.SaveConfig(); err != nil {
++		return
++	}
+ 	util.Log("用户名 %s 的密码已重置成功! 请重启ddns-go", conf.Username)
+ }
+ 
+diff --git a/config/onekvm_userdata.go b/config/onekvm_userdata.go
+new file mode 100644
+index 0000000..410f133
+--- /dev/null
++++ b/config/onekvm_userdata.go
+@@ -0,0 +1,81 @@
++package config
++
++import (
++	"errors"
++	"io"
++	"log"
++	"net"
++	"os"
++	"path/filepath"
++	"time"
++
++	"github.com/jeessy2/ddns-go/v6/util"
++)
++
++const userdataWriteSocket = "/run/onekvm/extension-userdata-write.sock"
++const userdataWriteTimeout = 15 * time.Second
++
++func expectUserdataOK(conn *net.UnixConn) error {
++	var reply [3]byte
++	if _, err := io.ReadFull(conn, reply[:]); err != nil {
++		return err
++	}
++	if string(reply[:]) != "ok\n" {
++		return errors.New("userdata write request rejected")
++	}
++	return nil
++}
++
++func beginUserdataWrite() (*net.UnixConn, error) {
++	client, err := net.DialTimeout("unix", userdataWriteSocket, 2*time.Second)
++	if err != nil {
++		return nil, err
++	}
++	conn := client.(*net.UnixConn)
++	if err = conn.SetDeadline(time.Now().Add(userdataWriteTimeout)); err == nil {
++		_, err = conn.Write([]byte("W"))
++	}
++	if err == nil {
++		err = expectUserdataOK(conn)
++	}
++	if err != nil {
++		conn.Close()
++		return nil, err
++	}
++	return conn, nil
++}
++
++func finishUserdataWrite(conn *net.UnixConn) error {
++	if err := conn.SetReadDeadline(time.Now().Add(userdataWriteTimeout)); err != nil {
++		return err
++	}
++	if err := conn.CloseWrite(); err != nil {
++		return err
++	}
++	return expectUserdataOK(conn)
++}
++
++func replaceConfig(path string, data []byte) error {
++	file, err := os.CreateTemp(filepath.Dir(path), ".ddns-go-*.yaml")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(file.Name())
++	if _, err := file.Write(data); err != nil {
++		file.Close()
++		return err
++	}
++	if err := file.Sync(); err != nil {
++		file.Close()
++		return err
++	}
++	if err := file.Close(); err != nil {
++		return err
++	}
++	return os.Rename(file.Name(), path)
++}
++
++func userdataSaveError(err error) error {
++	log.Printf("OneKVM DDNS configuration save: %v", err)
++	return errors.New(util.LogStr("无法保存配置，请重试"))
++}
+diff --git a/util/messages.go b/util/messages.go
+index 4375141..078079a 100644
+--- a/util/messages.go
++++ b/util/messages.go
+@@ -112,6 +112,7 @@ func init() {
+ 	message.SetString(language.English, "%q 帐号密码不正确", "%q username or password is incorrect")
+ 	message.SetString(language.English, "%q 登录成功", "%q logged in successfully")
+ 	message.SetString(language.English, "用户名或密码错误", "Username or password is incorrect")
++	message.SetString(language.English, "无法保存配置，请重试", "Could not save the configuration. Please try again.")
+ 	message.SetString(language.English, "登录失败次数过多，请稍后再试", "Too many login failures, please try again later")
+ 	message.SetString(language.English, "用户名 %s 的密码已重置成功! 请重启ddns-go", "The password of username %s has been reset successfully! Please restart ddns-go")
+ 	message.SetString(language.English, "需在 %s 之前完成用户名密码设置,请重启ddns-go", "Need to complete the username and password setting before %s, please restart ddns-go")
+diff --git a/web/login.go b/web/login.go
+index 5440ba3..051533f 100755
+--- a/web/login.go
++++ b/web/login.go
+@@ -114,7 +114,10 @@ func LoginFunc(w http.ResponseWriter, r *http.Request) {
+ 			return
+ 		}
+ 		conf.Password = hashedPwd
+-		conf.SaveConfig()
++		if err := conf.SaveConfig(); err != nil {
++			returnError(w, err.Error())
++			return
++		}
+ 	}
+ 
+ 	// 登录
+diff --git a/web/save.go b/web/save.go
+index 2fa45bb..a1b2ce9 100755
+--- a/web/save.go
++++ b/web/save.go
+@@ -122,15 +122,11 @@ func checkAndSave(request *http.Request) string {
+ 	conf.DnsConf = dnsConfArray
+ 
+ 	// 保存到用户目录
+-	err = conf.SaveConfig()
+-
++	if err := conf.SaveConfig(); err != nil {
++		return err.Error()
++	}
+ 	// 只运行一次
+ 	util.ForceCompareGlobal = true
+ 	go dns.RunOnce()
+-
+-	// 回写错误信息
+-	if err != nil {
+-		return err.Error()
+-	}
+ 	return "ok"
+ }

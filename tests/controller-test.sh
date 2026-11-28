@@ -29,6 +29,7 @@ mkdir -p "$test_root/bin"
 cp "$binary" "$test_root/bin/onekvm-ddns-controller"
 cat >"$test_root/bin/ddns-go" <<'EOF'
 #!/bin/sh
+test "$ONEKVM_DDNS_USERDATA_WRITE" = 1
 printf '%s\n' "$@" >"$ONEKVM_EXTENSION_DATA/args"
 EOF
 chmod 0755 "$test_root/bin/ddns-go"
@@ -45,6 +46,18 @@ ONEKVM_DDNS_GO="$test_root/bin/ddns-go" \
     "$test_root/bin/onekvm-ddns-controller" --run
 grep -q 'username: lab-admin' "$test_root/data/ddns-go.yaml"
 grep -q 'password: hashed-secret' "$test_root/data/ddns-go.yaml"
+sed -i 's/^lang: zh$/lang: en/' "$test_root/data/ddns-go.yaml"
+printf '%s\n' 'user:' '    username: web-admin' '    password: web-hash' \
+    'webhook:' '    webhookurl: http://127.0.0.1/notify' \
+    '    webhookrequestbody: |-' '        line one' '' '        line two' >>"$test_root/data/ddns-go.yaml"
+printf '%s' '{"event":"config_changed","extension_id":"ddns","enabled":true}' | run | grep -q '"name":"ddns_go"'
+grep -Fxq 'username: lab-admin' "$test_root/data/ddns-go.yaml"
+grep -Fxq 'password: hashed-secret' "$test_root/data/ddns-go.yaml"
+grep -Fxq '    username: web-admin' "$test_root/data/ddns-go.yaml"
+grep -Fxq '    password: web-hash' "$test_root/data/ddns-go.yaml"
+grep -Fxq 'lang: en' "$test_root/data/ddns-go.yaml"
+grep -Fxq '    webhookurl: http://127.0.0.1/notify' "$test_root/data/ddns-go.yaml"
+grep -Fxq '        line two' "$test_root/data/ddns-go.yaml"
 printf '%s\n' '{"service_enabled":true,"provider":"cloudflare","dns_id":"","dns_secret":"cf-token","domains":"kvm.example.com","ipv4_enable":true,"ipv6_enable":false,"interval_seconds":300,"web_enable":true}' >"$test_root/config/config.json"
 ONEKVM_EXTENSION_CONFIG="$test_root/config" ONEKVM_EXTENSION_DATA="$test_root/data" \
 ONEKVM_DDNS_GO="$test_root/bin/ddns-go" \

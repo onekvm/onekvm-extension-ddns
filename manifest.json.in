@@ -1,5 +1,5 @@
 {
-  "manifest_version": 1,
+  "manifest_version": 2,
   "id": "ddns",
   "i18n": {
     "default": {"name": "DDNS", "description": "Point a public domain at this device."},
@@ -13,7 +13,7 @@
   "author": "OneKVM",
   "homepage": "https://github.com/onekvm/onekvm-extension-ddns",
   "entrypoint": "bin/onekvm-ddns-controller",
-  "permissions": ["network"],
+  "permissions": ["network", "storage-transaction-write"],
   "capabilities": [],
   "services": [{
     "id": "ddns_go",

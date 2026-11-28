@@ -279,7 +279,17 @@ std::string YamlTopLevelRest(const std::string &yaml, std::string_view key) {
         line.substr(0, prefix.size()) == prefix &&
         (line.size() == prefix.size() || line[prefix.size()] == ' ' ||
          line[prefix.size()] == '\t')) {
-      return std::string(line.substr(prefix.size()));
+      // ddns-go emits nested fields and YAML block scalars on indented lines.
+      std::size_t value_end = end;
+      while (value_end + 1 < yaml.size() &&
+             std::string_view(" \t\r\n").find(yaml[value_end + 1]) !=
+                 std::string_view::npos) {
+        value_end = yaml.find('\n', value_end + 1);
+        if (value_end == std::string::npos)
+          value_end = yaml.size();
+      }
+      const auto value_start = index + prefix.size();
+      return yaml.substr(value_start, value_end - value_start);
     }
     if (end == yaml.size())
       break;
@@ -605,10 +615,16 @@ bool PrepareConfig(const Settings &settings, const std::string &data,
     return false;
   const std::string username = YamlTopLevelRest(existing, "username");
   const std::string password = YamlTopLevelRest(existing, "password");
+  const std::string user = YamlTopLevelRest(existing, "user");
+  const std::string language = YamlTopLevelRest(existing, "lang");
+  const std::string webhook = YamlTopLevelRest(existing, "webhook");
   std::string yaml;
   AppendYamlTopLevel(yaml, "username", username);
   AppendYamlTopLevel(yaml, "password", password);
-  yaml += "notallowwanaccess: true\nlang: zh\ndnsconf:\n  - name: onekvm\n";
+  AppendYamlTopLevel(yaml, "user", user);
+  AppendYamlTopLevel(yaml, "lang", language.empty() ? " zh" : language);
+  AppendYamlTopLevel(yaml, "webhook", webhook);
+  yaml += "notallowwanaccess: true\ndnsconf:\n  - name: onekvm\n";
   yaml += "    ipv4:\n      enable: " +
           std::string(settings.ipv4_enable ? "true" : "false") + "\n";
   yaml += "      gettype: url\n";
@@ -652,6 +668,10 @@ int Start(const Settings &settings, const std::string &data, std::string &error)
   if (!PrepareDirectory(RuntimePath(), 0700, error) ||
       !RedirectLogs(LogPath(), error))
     return 1;
+  if (setenv("ONEKVM_DDNS_USERDATA_WRITE", "1", 1) != 0) {
+    error = "configure userdata transactions: " + std::string(std::strerror(errno));
+    return 1;
+  }
   std::vector<std::string> arguments = {Executable("ddns-go")};
   if (settings.web_enable) {
     arguments.push_back("-l");
