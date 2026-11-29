@@ -15,6 +15,7 @@ GO_EXTRA_LDFLAGS += "-X main.version=v6.17.7"
 # Kept out of onekvm-extension-ddns so a debug worktree does not delete this fetch.
 SRC_URI = "git://github.com/jeessy2/ddns-go.git;protocol=https;nobranch=1;destsuffix=${GO_SRCURI_DESTSUFFIX}"
 SRC_URI += "file://0001-save-OneKVM-config-in-a-userdata-transaction.patch;patchdir=${S}/src/${GO_IMPORT}"
+SRC_URI += "file://0002-start-Callback-scheduling-without-public-DNS.patch;patchdir=${S}/src/${GO_IMPORT}"
 SRCREV = "7aad574de4ba1e4646f07648a38235d34bab6648"
 
 include ddns-go-go-mods.inc

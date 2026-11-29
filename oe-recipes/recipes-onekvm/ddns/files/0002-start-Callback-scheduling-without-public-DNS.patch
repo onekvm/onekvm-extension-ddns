@@ -1,0 +1,49 @@
+Subject: [PATCH] Start Callback scheduling without public DNS
+
+Callback providers can use private endpoints. Recheck the saved profiles
+while waiting in case the web UI switches to Callback.
+
+Upstream-Status: Pending
+
+--- a/main.go
++++ b/main.go
+@@ -175,7 +175,18 @@
+ 	util.InitBackupDNS(*customDNS, conf.Lang)
+ 
+ 	// 等待网络连接
+-	util.WaitInternet(dns.Addresses)
++	util.WaitInternet(dns.Addresses, func() bool {
++		current, err := config.GetConfigCached()
++		if err != nil {
++			return false
++		}
++		for _, profile := range current.DnsConf {
++			if profile.DNS.Name == "callback" {
++				return true
++			}
++		}
++		return false
++	})
+ 
+ 	// 定时运行
+ 	dns.RunTimer(time.Duration(*every) * time.Second)
+--- a/util/wait_internet.go
++++ b/util/wait_internet.go
+@@ -11,13 +11,16 @@
+ //
+ //   - https://stackoverflow.com/a/50058255
+ //   - https://github.com/ddev/ddev/blob/v1.22.7/pkg/globalconfig/global_config.go#L776
+-func WaitInternet(addresses []string) {
++func WaitInternet(addresses []string, callbackConfigured func() bool) {
+ 	delay := time.Second * 5
+ 	retryTimes := 0
+ 	failed := false
+ 
+ 	for {
+ 		for _, addr := range addresses {
++			if callbackConfigured() {
++				return
++			}
+ 
+ 			err := LookupHost(addr)
+ 			// Internet is connected.
