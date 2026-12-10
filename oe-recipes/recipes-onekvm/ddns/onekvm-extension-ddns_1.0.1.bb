@@ -18,7 +18,7 @@ ONEKVM_EXTENSION_API_VERSION = "2"
 ONEKVM_EXTENSION_MANIFEST_TEMPLATE = "${S}/manifest.json.in"
 
 # ddns-go is a separate recipe. externalsrc on this tree must not skip its fetch.
-RDEPENDS:${PN} += "ddns-go (>= 6.17.7) onekvm-ddns-go-storage-transaction"
+RDEPENDS:${PN} += "ddns-go (>= 6.17.7) onekvm-ddns-go-storage-transaction onekvm-extension-dedicated-account"
 
 # The controller is compiled directly; its install-only Makefile has no clean.
 do_configure[noexec] = "1"
